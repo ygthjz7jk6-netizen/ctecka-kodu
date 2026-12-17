@@ -84,12 +84,19 @@ function connectRecv() {
 function closeRecv() { if (es) { es.close(); es = null; } clearTimeout(esTimer); }
 
 // Zápis do schránky s důvodem selhání (kvůli diagnostice).
+function browserName() {
+  const u = navigator.userAgent;
+  return /Edg\//.test(u) ? 'Edge' : /Firefox\//.test(u) ? 'Firefox' : /Chrome\//.test(u) ? 'Chrome' : /Safari\//.test(u) ? 'Safari' : 'jiný';
+}
 function tryCopy(text) {
-  const why = e => (e && (e.name || e.message) || 'neznámá chyba') + ', fokus karty: ' + (document.hasFocus() ? 'ano' : 'ne');
   let p; try { p = navigator.clipboard.writeText(text); } catch (e) { p = Promise.reject(e); }
   return Promise.resolve(p).then(() => ({ ok: true }), err => {
-    const ok = legacyCopy(text);
-    return ok ? { ok: true } : { ok: false, why: why(err) };
+    if (legacyCopy(text)) return { ok: true };
+    const perm = (navigator.permissions && navigator.permissions.query)
+      ? navigator.permissions.query({ name: 'clipboard-write' }).then(s => s.state, () => 'nelze zjistit') : Promise.resolve('nelze zjistit');
+    return perm.then(state => ({ ok: false,
+      why: (err && (err.name || err.message) || 'chyba') + ' · ' + browserName() + ' · fokus: ' + (document.hasFocus() ? 'ano' : 'ne') + ' · oprávnění schránky: ' + state +
+        ' · aktivace: ' + (navigator.userActivation ? (navigator.userActivation.isActive ? 'ano' : 'ne') : '?') }));
   });
 }
 
