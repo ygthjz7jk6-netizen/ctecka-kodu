@@ -196,10 +196,14 @@ function showMode(m) {
   $('tabCollect').classList.toggle('on', m === 'collect');
   $('viewCheck').classList.toggle('hidden', m !== 'check');
   $('viewCollect').classList.toggle('hidden', m !== 'collect');
+  $('tabRecv').classList.toggle('on', m === 'recv');
+  $('viewRecv').classList.toggle('hidden', m !== 'recv');
   stopCam();
+  if (m === 'recv' && typeof startRecv === 'function' && !(typeof es !== 'undefined' && es)) startRecv();
 }
 $('tabCheck').onclick = () => showMode('check');
 $('tabCollect').onclick = () => showMode('collect');
+$('tabRecv').onclick = () => showMode('recv');
 
 // ---------- kamera ----------
 function resetCollectState() {
@@ -417,6 +421,7 @@ function afterCopy(it, ok) {
   const rl = ROLE_LABEL[it.role];
   setStatus(el, 'ok', '✓ ZKOPÍROVÁNO' + (rl ? ' ' + rl : ''), it.raw + (note ? '  → ' + note : ''));
   sound('ok'); log('zkopírováno:', it.raw, rl || '');
+  if (typeof sendToPc === 'function') sendToPc(it.raw);
   if (!cam) offerNextFromPhoto();
 }
 

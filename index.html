@@ -70,6 +70,7 @@
 <div class="tabs">
   <button id="tabCollect" class="on">Kopírovat kód</button>
   <button id="tabCheck">Kontrola podle seznamu</button>
+  <button id="tabRecv" title="Stránka na počítači: kódy z telefonu se kopírují do schránky">Počítač</button>
 </div>
 
 <!-- Kopírovat kód (bez seznamu) -->
@@ -136,6 +137,25 @@
   </div>
 </section>
 
+<!-- Příjemce na počítači -->
+<section id="viewRecv" class="hidden">
+  <div id="statusRecv" class="status info"><div class="big">Čekám na kód z telefonu</div><div class="code"></div></div>
+  <div class="card">
+    <div class="muted">Klíč párování <span id="recvConn"></span></div>
+    <div id="recvKey" style="font:700 26px ui-monospace,Menlo,monospace;letter-spacing:.04em;margin:6px 0;word-break:break-all"></div>
+    <div class="muted">Na telefonu otevři tuto stránku → záložka Kopírovat kód → dole „Počítač“ → opiš klíč a zapni posílání. Nebo si pošli odkaz pro telefon a otevři ho tam. Tahle karta musí zůstat otevřená v prohlížeči.</div>
+    <div class="row">
+      <button class="btn" id="btnCopyRecvKey">Kopírovat odkaz pro telefon</button>
+      <button class="btn danger" id="btnNewKey">Nový klíč</button>
+    </div>
+  </div>
+  <div class="card">
+    <b>Přijaté kódy</b>
+    <ul class="codes" id="recvList"></ul>
+    <div class="row"><button class="btn danger" id="btnClearRecv">Smazat</button></div>
+  </div>
+</section>
+
 <!-- Sdílený náhled kamery (přesouvá se do aktivní záložky) -->
 <div class="viewer hidden" id="viewer">
   <div class="vwrap">
@@ -150,6 +170,14 @@
 </div>
 
 <input type="file" id="photoIn" accept="image/*" capture="environment" class="hidden">
+
+<details class="card" style="margin-top:16px" id="linkCard">
+  <summary>Počítač<span id="linkBadge"></span></summary>
+  <div class="muted" style="margin-top:8px">Zkopírované kódy se pošlou i do schránky na počítači, kde je otevřená záložka „Počítač“. Kódy putují přes veřejnou službu ntfy.sh pod dlouhým náhodným klíčem.</div>
+  <div class="row"><input type="text" id="linkKey" placeholder="Klíč z počítače" autocapitalize="none" autocomplete="off" autocorrect="off" spellcheck="false"></div>
+  <div class="row"><label class="muted"><input type="checkbox" id="linkSend"> Posílat kódy na počítač</label></div>
+  <div class="muted" id="linkInfo" style="margin-top:6px"></div>
+</details>
 
 <details class="card" style="margin-top:16px" id="settingsCard">
   <summary>Nastavení a log</summary>
@@ -184,5 +212,6 @@
 <script src="zxing-reader.iife.js"></script>
 <script src="logic.js"></script>
 <script src="app.js"></script>
+<script src="link.js"></script>
 </body>
 </html>

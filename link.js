@@ -1,0 +1,146 @@
+// Přenos kódu z telefonu do počítače (a zápis do jeho schránky).
+// Telefon pošle kód na veřejný kanál ntfy.sh se zvláštním náhodným názvem (klíčem),
+// stránka na počítači ten kanál poslouchá a kód zkopíruje do schránky.
+const LINK_HOST = store.get('ck.host', 'https://ntfy.sh/'); // přepsatelné kvůli vlastnímu serveru ntfy
+const KEY_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
+
+const link = Object.assign({ key: '', send: false, recv: false }, store.get('ck.link', {}));
+const saveLink = () => store.set('ck.link', link);
+
+function newKey() {
+  const a = new Uint8Array(12);
+  crypto.getRandomValues(a);
+  return Array.from(a, v => KEY_CHARS[v % KEY_CHARS.length]).join('');
+}
+const normKey = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const fmtKey = k => k.replace(/(.{4})(?=.)/g, '$1-');
+const topic = () => 'ctecka-' + link.key;
+
+// ---------- odesílání (telefon) ----------
+let sendMsgTimer = null;
+function sendToPc(code) {
+  if (!link.send || !link.key) return;
+  const note = txt => { $('linkInfo').textContent = txt; };
+  fetch(LINK_HOST + topic(), { method: 'POST', body: code })
+    .then(r => {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      log('odesláno na počítač:', code); note('Odesláno na počítač: ' + code);
+      toast('Odesláno i na počítač');
+    })
+    .catch(e => { log('ODESLÁNÍ SELHALO:', e && e.message); note('Odeslání na počítač selhalo (' + (e && e.message) + ')'); toast('Na počítač se nepodařilo odeslat'); });
+}
+
+function renderSendUi() {
+  $('linkKey').value = link.key ? fmtKey(link.key) : '';
+  $('linkSend').checked = !!(link.send && link.key);
+  $('linkInfo').textContent = link.send && link.key ? 'Každý zkopírovaný kód se pošle i na počítač.' : 'Vypnuto.';
+  $('linkBadge').textContent = link.send && link.key ? ' · posílá na počítač' : '';
+}
+$('linkKey').oninput = () => {
+  link.key = normKey($('linkKey').value); saveLink();
+  if (link.key.length < 8) { link.send = false; }
+  renderSendUi();
+};
+$('linkKey').onchange = () => { renderSendUi(); };
+$('linkSend').onchange = () => {
+  if ($('linkSend').checked && link.key.length < 8) { toast('Nejdřív opiš klíč z počítače'); $('linkSend').checked = false; return; }
+  link.send = $('linkSend').checked; saveLink(); renderSendUi(); log('posílání na počítač:', link.send);
+};
+
+// ---------- příjem (počítač) ----------
+let es = null, esTimer = null, lastMsgTime = 0, recvPending = null;
+const seenIds = new Set();
+let recvHistory = store.get('ck.recvHist', []);
+
+function recvStatus(cls, big, code) { setStatus($('statusRecv'), cls, big, code); }
+
+function connectRecv() {
+  if (!link.key) return;
+  closeRecv();
+  const url = LINK_HOST + topic() + '/sse' + (lastMsgTime ? '?since=' + lastMsgTime : '');
+  log('příjem: připojuji', url.replace(link.key, '***'));
+  es = new EventSource(url);
+  es.onopen = () => {
+    log('příjem: připojeno');
+    if (!recvPending && !recvHistory.length) recvStatus('info', 'Čekám na kód z telefonu', 'Na telefonu zadej klíč a naskenuj kód');
+    $('recvConn').textContent = '● připojeno';
+    $('recvConn').style.color = 'var(--ok)';
+  };
+  es.onmessage = ev => {
+    let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+    if (!m || m.event !== 'message' || !m.message) return;
+    if (m.id && seenIds.has(m.id)) return;
+    if (m.id) seenIds.add(m.id);
+    if (m.time) lastMsgTime = m.time;
+    onRecv(String(m.message).trim());
+  };
+  es.onerror = () => {
+    $('recvConn').textContent = '● odpojeno, zkouším znovu';
+    $('recvConn').style.color = 'var(--warn)';
+    log('příjem: spojení spadlo, za 3 s znovu');
+    closeRecv(); esTimer = setTimeout(connectRecv, 3000);
+  };
+}
+function closeRecv() { if (es) { es.close(); es = null; } clearTimeout(esTimer); }
+
+function onRecv(code) {
+  if (!code) return;
+  log('příjem: dorazil kód', code);
+  recvHistory = [code].concat(recvHistory.filter(c => c !== code)).slice(0, 30);
+  store.set('ck.recvHist', recvHistory); renderRecv();
+  document.title = '● ' + code;
+  sound('ok');
+  copyNow(code).then(ok => {
+    if (ok && document.hasFocus()) { recvPending = null; recvStatus('ok', '✓ ZKOPÍROVÁNO', code); return; }
+    recvPending = code;
+    recvStatus('dup', 'KLIKNI SEM → ZKOPÍRUJ', code + '  (prohlížeč dovolí schránku jen aktivní kartě)');
+  });
+}
+
+// Karta se vrátila do popředí nebo se někam klikne: dokonči čekající kopírování.
+function flushRecv() {
+  if (!recvPending) return;
+  const c = recvPending;
+  copyNow(c).then(ok => { if (ok) { recvPending = null; recvStatus('ok', '✓ ZKOPÍROVÁNO', c); document.title = 'Čtečka kódů'; log('příjem: zkopírováno po návratu na kartu', c); } });
+}
+window.addEventListener('focus', () => { if (mode === 'recv') flushRecv(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && mode === 'recv') flushRecv(); });
+document.addEventListener('pointerdown', () => { if (mode === 'recv') flushRecv(); });
+document.addEventListener('keydown', () => { if (mode === 'recv') flushRecv(); });
+
+function renderRecv() {
+  $('recvKey').textContent = link.key ? fmtKey(link.key) : '';
+  const ul = $('recvList'); ul.innerHTML = '';
+  recvHistory.forEach(c => {
+    const li = document.createElement('li');
+    const s = document.createElement('span'); s.textContent = c; li.appendChild(s);
+    const b = document.createElement('button'); b.textContent = '⧉';
+    b.onclick = () => copyNow(c).then(ok => toast(ok ? 'Zkopírováno: ' + c : 'Klikni do stránky a zkus znovu'));
+    li.appendChild(b); ul.appendChild(li);
+  });
+}
+
+function startRecv() {
+  if (!link.key) { link.key = newKey(); }
+  link.recv = true; saveLink(); renderRecv(); connectRecv();
+  if (!recvPending) recvStatus('info', 'Čekám na kód z telefonu', 'Na telefonu zadej klíč a naskenuj kód');
+}
+$('btnNewKey').onclick = () => {
+  if (!confirm('Nový klíč: telefon bude potřeba spárovat znovu. Pokračovat?')) return;
+  link.key = newKey(); lastMsgTime = 0; saveLink(); renderRecv(); connectRecv(); toast('Nový klíč');
+};
+$('btnClearRecv').onclick = () => { recvHistory = []; store.set('ck.recvHist', recvHistory); renderRecv(); };
+$('btnCopyRecvKey').onclick = () => copyNow(location.origin + location.pathname + '#p=' + link.key).then(ok => toast(ok ? 'Odkaz zkopírován, pošli si ho na telefon' : 'Kopírování se nepovedlo'));
+$('statusRecv').onclick = flushRecv;
+
+// Odkaz s klíčem v adrese (#p=klíč) spáruje telefon jedním otevřením.
+(function applyHash() {
+  const m = /[#&]p=([a-z0-9-]+)/i.exec(location.hash);
+  if (!m) return;
+  const k = normKey(m[1]);
+  if (k.length >= 8) { link.key = k; link.send = true; saveLink(); history.replaceState(null, '', location.pathname); toast('Telefon spárován s počítačem'); }
+})();
+
+renderSendUi();
+renderRecv();
+if (link.recv && link.key) { showMode('recv'); }
