@@ -408,8 +408,9 @@ $('overlay').addEventListener('click', ev => {
 });
 
 // Po pokusu o zkopírování: stav, historie, další krok.
-function afterCopy(it, ok) {
+function afterCopy(it, ok, pcOnly) {
   const el = $('statusCollect');
+  if (!ok && typeof link !== 'undefined' && link.send && link.key) { ok = true; pcOnly = true; } // schránka telefonu selhala, ale na počítač se pošle
   if (!ok) { setStatus(el, 'no', 'Kopírování se nepovedlo', it.raw); log('kopírování selhalo:', it.raw); return; }
   pending = null; blocked.add(it.raw); addHistory(it.raw);
   let note = '';
@@ -419,7 +420,7 @@ function afterCopy(it, ok) {
     updateStageButton();
   }
   const rl = ROLE_LABEL[it.role];
-  setStatus(el, 'ok', '✓ ZKOPÍROVÁNO' + (rl ? ' ' + rl : ''), it.raw + (note ? '  → ' + note : ''));
+  setStatus(el, 'ok', (pcOnly ? '✓ ODESLÁNO NA POČÍTAČ' : '✓ ZKOPÍROVÁNO') + (rl ? ' ' + rl : ''), it.raw + (note ? '  → ' + note : ''));
   sound('ok'); log('zkopírováno:', it.raw, rl || '');
   if (typeof sendToPc === 'function') sendToPc(it.raw);
   if (!cam) offerNextFromPhoto();
@@ -450,6 +451,12 @@ function updateCollect(vw, vh) {
     pending = t;
     setStatus(el, 'ok', '✓ IMEI1 ve schránce', 'Vlož ho a klepni sem → zkopíruje SN ' + t.raw);
     log('čeká na klepnutí (SN):', t.raw);
+    return;
+  }
+  // Posílání na počítač nečeká na schránku telefonu (iPhone ji bez klepnutí odmítne).
+  if (typeof link !== 'undefined' && link.send && link.key) {
+    tryClipboardAuto(t.raw);
+    afterCopy(t, true, true);
     return;
   }
   autoBusy = true;
