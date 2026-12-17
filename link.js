@@ -1,7 +1,7 @@
 // Přenos kódu z telefonu do počítače (a zápis do jeho schránky).
-// Telefon pošle kód na veřejný kanál ntfy.sh se zvláštním náhodným názvem (klíčem),
+// Telefon pošle kód na vlastní předávací místo (server/relay.js) pod náhodným klíčem,
 // stránka na počítači ten kanál poslouchá a kód zkopíruje do schránky.
-const LINK_HOST = store.get('ck.host', 'https://ntfy.sh/'); // přepsatelné kvůli vlastnímu serveru ntfy
+const LINK_HOST = store.get('ck.host', 'https://theo-hp-elitedesk-800-g6-desktop-mini-pc.tail021030.ts.net/'); // vlastní předávací místo (server/relay.js)
 const KEY_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
 
 const link = Object.assign({ key: '', send: false, recv: false }, store.get('ck.link', {}));
