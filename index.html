@@ -56,12 +56,12 @@
 <h1>Čtečka kódů</h1>
 
 <div class="tabs">
-  <button id="tabCheck" class="on">Kontrola podle seznamu</button>
-  <button id="tabCollect">Sběr kódů</button>
+  <button id="tabCollect" class="on">Kopírovat kód</button>
+  <button id="tabCheck">Kontrola podle seznamu</button>
 </div>
 
 <!-- Kontrola -->
-<section id="viewCheck">
+<section id="viewCheck" class="hidden">
   <div class="card" id="listCard">
     <div class="muted">1) Vlož seznam z interního programu (kódy odděl novým řádkem, čárkou nebo mezerou; ostatní sloupce nevadí).</div>
     <textarea id="listInput" placeholder="Sem vlož seznam…" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
@@ -96,26 +96,26 @@
   </div>
 </section>
 
-<!-- Sběr -->
-<section id="viewCollect" class="hidden">
-  <div class="counter"><span id="cntCollect">Naskenováno 0</span></div>
-  <div id="statusCollect" class="status info"><div class="big">Připraveno</div><div class="code">Spusť kameru a namiř na kód</div></div>
+<!-- Kopírovat kód (bez seznamu) -->
+<section id="viewCollect">
+  <div id="statusCollect" class="status info"><div class="big">Připraveno</div><div class="code">Spusť kameru a namiř na kód. Kód se zkopíruje do schránky.</div></div>
   <div class="row">
     <button class="btn primary" id="btnCamCollect">Spustit kameru</button>
-    <button class="btn" id="btnCopyAll">Kopírovat vše</button>
+    <button class="btn" id="btnCopyLast">Kopírovat znovu</button>
   </div>
   <div style="margin-top:10px"><div id="readerCollect"></div></div>
-  <div class="card">
+  <details class="card" style="margin-top:12px">
+    <summary id="cntCollect">Historie (0)</summary>
     <ul class="codes" id="collectList"></ul>
     <div class="row">
-      <button class="btn" id="btnCopyLast">Kopírovat poslední</button>
-      <button class="btn danger" id="btnClearCollect">Smazat vše</button>
+      <button class="btn" id="btnCopyAll">Kopírovat vše</button>
+      <button class="btn danger" id="btnClearCollect">Smazat historii</button>
     </div>
     <div class="row">
-      <input type="text" id="manualCollect" placeholder="Přidat ručně" autocapitalize="characters" autocomplete="off" autocorrect="off">
+      <input type="text" id="manualCollect" placeholder="Zadat ručně" autocapitalize="characters" autocomplete="off" autocorrect="off">
       <button class="btn" id="btnAddCollect" style="flex:0 0 auto">Přidat</button>
     </div>
-  </div>
+  </details>
 </section>
 
 <div class="toast hidden" id="toast"></div>

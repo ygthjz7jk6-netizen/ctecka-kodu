@@ -14,7 +14,7 @@ let collected = store.get('ck.collected', []); // režim Sběr
 let listSet = new Set(list);
 let foundSet = new Set(found);
 
-let mode = 'check';
+let mode = 'collect';
 let scanner = null;
 let camMode = null;
 let lastCode = '', lastTime = 0;
@@ -205,7 +205,7 @@ $('btnResetCheck').onclick = async () => {
 
 // ---------- Sběr kódů ----------
 function renderCollect() {
-  $('cntCollect').textContent = 'Naskenováno ' + collected.length;
+  $('cntCollect').textContent = 'Historie (' + collected.length + ')';
   const ul = $('collectList'); ul.innerHTML = '';
   collected.slice().reverse().forEach(code => {
     const li = document.createElement('li');
