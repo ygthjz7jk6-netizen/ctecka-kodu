@@ -160,12 +160,13 @@ function scriptFor(os) {
   const u = LINK_HOST + topic() + '/';
   // Při startu se staré kódy jen označí jako vyřízené (bez porovnávání hodin počítače a serveru).
   if (os === 'win')
-    return "$ErrorActionPreference='Continue'; try{ [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12 }catch{}; " +
+    return "try{ [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12 }catch{}; " +
       "try{ [Net.WebRequest]::DefaultWebProxy.Credentials=[Net.CredentialCache]::DefaultNetworkCredentials }catch{}; " +
-      "$u='" + u + "json'; $seen=@{}; $first=$true; $ok=$null; Write-Host 'Spoustim, zkousim spojeni se serverem (nejvyse 10 s)...'; " +
-      "while($true){ try{ $r=@(Invoke-RestMethod $u -TimeoutSec 10 -UseBasicParsing); " +
+      "$u='" + u + "text'; $seen=@{}; $first=$true; $ok=$null; Write-Host 'Spoustim, zkousim spojeni se serverem (nejvyse 10 s)...'; " +
+      "while($true){ try{ $t=[string](Invoke-RestMethod ($u+'?c='+[guid]::NewGuid().ToString('N')) -TimeoutSec 10 -UseBasicParsing); " +
       "if($ok -ne $true){ $ok=$true; Write-Host 'Spojeni OK - cekam na kody z telefonu (zavrenim okna zastavis)' }; " +
-      "foreach($m in $r){ if($first){ $seen[$m.id]=1 } elseif(-not $seen[$m.id]){ $seen[$m.id]=1; Set-Clipboard -Value $m.message; Write-Host (Get-Date -f HH:mm:ss) $m.message } }; $first=$false " +
+      "foreach($line in $t.Split([char]10)){ $p=$line.Trim().Split([char]9,2); if(($p.Count -lt 2) -or (-not $p[0])){ continue }; " +
+      "if($first){ $seen[$p[0]]=1 } elseif(-not $seen[$p[0]]){ $seen[$p[0]]=1; Set-Clipboard -Value $p[1]; Write-Host (Get-Date -f HH:mm:ss) $p[1] } }; $first=$false " +
       "}catch{ if($ok -ne $false){ $ok=$false; Write-Host 'CHYBA spojeni:' $_.Exception.Message } }; Start-Sleep -Milliseconds 800 }";
   return "u='" + u + "text'; f=/tmp/.ck_$$; curl -s \"$u\" | cut -f1 > $f; echo 'Cekam na kody z telefonu (Ctrl+C zastavi)'; " +
     "while true; do curl -s \"$u\" | while IFS=$'\\t' read -r id msg; do [ -z \"$id\" ] && continue; grep -qx \"$id\" $f || { echo \"$id\" >> $f; printf %s \"$msg\" | pbcopy; echo \"$(date +%T) $msg\"; }; done; sleep 1; done";
