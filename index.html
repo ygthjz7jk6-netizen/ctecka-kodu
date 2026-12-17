@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Čtečka">
+<meta name="theme-color" content="#111418">
+<title>Čtečka kódů</title>
+<style>
+  :root {
+    --bg: #111418; --card: #1b2027; --line: #2b323c; --text: #eef1f5; --muted: #9aa5b1;
+    --ok: #1db954; --bad: #e5484d; --warn: #f5a524; --accent: #4c8dff;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.4 -apple-system, system-ui, "Segoe UI", sans-serif; }
+  body { padding: env(safe-area-inset-top) 16px calc(env(safe-area-inset-bottom) + 24px); max-width: 560px; margin: 0 auto; }
+  h1 { font-size: 18px; margin: 14px 0 10px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+  .tabs button { flex: 1; padding: 12px; border-radius: 12px; border: 1px solid var(--line);
+    background: var(--card); color: var(--muted); font-size: 16px; font-weight: 600; }
+  .tabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin-bottom: 12px; }
+  textarea { width: 100%; min-height: 110px; background: #0e1115; color: var(--text); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px; font: 14px ui-monospace, Menlo, monospace; }
+  input[type=text] { width: 100%; background: #0e1115; color: var(--text); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px; font: 16px ui-monospace, Menlo, monospace; }
+  .row { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  .btn { flex: 1; min-width: 110px; padding: 12px; border-radius: 12px; border: 1px solid var(--line);
+    background: #262d37; color: var(--text); font-size: 16px; font-weight: 600; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.danger { color: #ff8a8e; }
+  .muted { color: var(--muted); font-size: 14px; }
+  #reader { width: 100%; border-radius: 14px; overflow: hidden; background: #000; min-height: 0; }
+  #reader video { border-radius: 14px; }
+  .status { margin-top: 10px; border-radius: 14px; padding: 16px; text-align: center; background: var(--card);
+    border: 2px solid var(--line); transition: background .15s, border-color .15s; }
+  .status .big { font-size: 28px; font-weight: 800; letter-spacing: .02em; }
+  .status .code { font: 600 18px ui-monospace, Menlo, monospace; margin-top: 4px; word-break: break-all; }
+  .status.ok { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .status.no { background: var(--bad); border-color: var(--bad); color: #fff; }
+  .status.dup { background: var(--warn); border-color: var(--warn); color: #1a1200; }
+  .status.info { background: #2a4a85; border-color: #2a4a85; color: #fff; }
+  .counter { display: flex; justify-content: space-between; font-weight: 700; margin: 10px 2px 0; }
+  ul.codes { list-style: none; margin: 8px 0 0; padding: 0; max-height: 40vh; overflow: auto; }
+  ul.codes li { display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    padding: 8px 4px; border-bottom: 1px solid var(--line); font: 15px ui-monospace, Menlo, monospace; }
+  ul.codes li button { background: none; border: 0; color: var(--muted); font-size: 18px; padding: 4px 10px; }
+  .hidden { display: none !important; }
+  .toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 20px); transform: translateX(-50%);
+    background: #000c; color: #fff; padding: 10px 16px; border-radius: 20px; font-size: 14px; z-index: 9; }
+</style>
+</head>
+<body>
+<h1>Čtečka kódů</h1>
+
+<div class="tabs">
+  <button id="tabCheck" class="on">Kontrola podle seznamu</button>
+  <button id="tabCollect">Sběr kódů</button>
+</div>
+
+<!-- Kontrola -->
+<section id="viewCheck">
+  <div class="card" id="listCard">
+    <div class="muted">1) Vlož seznam z interního programu (kódy odděl novým řádkem, čárkou nebo mezerou; ostatní sloupce nevadí).</div>
+    <textarea id="listInput" placeholder="Sem vlož seznam…" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+    <div class="row">
+      <button class="btn" id="btnPaste">Vložit ze schránky</button>
+      <button class="btn primary" id="btnLoad">Načíst seznam</button>
+    </div>
+    <div class="muted" id="listInfo" style="margin-top:8px"></div>
+  </div>
+
+  <div id="scanCheck" class="hidden">
+    <div class="counter"><span id="cntFound">Nalezeno 0 / 0</span><span id="cntUnknown" class="muted"></span></div>
+    <div id="status" class="status info"><div class="big">Připraveno</div><div class="code">Spusť kameru a namiř na kód</div></div>
+    <div class="row">
+      <button class="btn primary" id="btnCamCheck">Spustit kameru</button>
+      <button class="btn" id="btnMissing">Co chybí</button>
+    </div>
+    <div id="readerCheckWrap" style="margin-top:10px"><div id="readerCheck" class="reader"></div></div>
+    <div class="card hidden" id="missingCard">
+      <b id="missingTitle"></b>
+      <ul class="codes" id="missingList"></ul>
+      <div class="row"><button class="btn" id="btnCopyMissing">Zkopírovat chybějící</button></div>
+    </div>
+    <div class="row">
+      <button class="btn" id="btnManualToggle">Zadat ručně</button>
+      <button class="btn danger" id="btnResetCheck">Nová kontrola</button>
+    </div>
+    <div class="card hidden" id="manualCard">
+      <input type="text" id="manualInput" placeholder="Kód" autocapitalize="characters" autocomplete="off" autocorrect="off">
+      <div class="row"><button class="btn primary" id="btnManualGo">Zkontrolovat</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- Sběr -->
+<section id="viewCollect" class="hidden">
+  <div class="counter"><span id="cntCollect">Naskenováno 0</span></div>
+  <div id="statusCollect" class="status info"><div class="big">Připraveno</div><div class="code">Spusť kameru a namiř na kód</div></div>
+  <div class="row">
+    <button class="btn primary" id="btnCamCollect">Spustit kameru</button>
+    <button class="btn" id="btnCopyAll">Kopírovat vše</button>
+  </div>
+  <div style="margin-top:10px"><div id="readerCollect"></div></div>
+  <div class="card">
+    <ul class="codes" id="collectList"></ul>
+    <div class="row">
+      <button class="btn" id="btnCopyLast">Kopírovat poslední</button>
+      <button class="btn danger" id="btnClearCollect">Smazat vše</button>
+    </div>
+    <div class="row">
+      <input type="text" id="manualCollect" placeholder="Přidat ručně" autocapitalize="characters" autocomplete="off" autocorrect="off">
+      <button class="btn" id="btnAddCollect" style="flex:0 0 auto">Přidat</button>
+    </div>
+  </div>
+</section>
+
+<div class="toast hidden" id="toast"></div>
+
+<script src="html5-qrcode.min.js"></script>
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
