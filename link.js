@@ -83,6 +83,16 @@ function connectRecv() {
 }
 function closeRecv() { if (es) { es.close(); es = null; } clearTimeout(esTimer); }
 
+// Zápis do schránky s důvodem selhání (kvůli diagnostice).
+function tryCopy(text) {
+  const why = e => (e && (e.name || e.message) || 'neznámá chyba') + ', fokus karty: ' + (document.hasFocus() ? 'ano' : 'ne');
+  let p; try { p = navigator.clipboard.writeText(text); } catch (e) { p = Promise.reject(e); }
+  return Promise.resolve(p).then(() => ({ ok: true }), err => {
+    const ok = legacyCopy(text);
+    return ok ? { ok: true } : { ok: false, why: why(err) };
+  });
+}
+
 function onRecv(code) {
   if (!code) return;
   log('příjem: dorazil kód', code);
@@ -90,19 +100,24 @@ function onRecv(code) {
   store.set('ck.recvHist', recvHistory); renderRecv();
   document.title = '● ' + code;
   sound('ok');
-  copyNow(code).then(ok => {
-    if (ok && document.hasFocus()) { recvPending = null; recvStatus('ok', '✓ ZKOPÍROVÁNO', code); return; }
-    recvPending = code;
-    recvStatus('dup', 'KLIKNI SEM → ZKOPÍRUJ', code + '  (prohlížeč dovolí schránku jen aktivní kartě)');
-  });
+  recvPending = code;
+  flushRecv(true);
 }
 
-// Karta se vrátila do popředí nebo se někam klikne: dokonči čekající kopírování.
-function flushRecv() {
-  if (!recvPending) return;
-  const c = recvPending;
-  copyNow(c).then(ok => { if (ok) { recvPending = null; recvStatus('ok', '✓ ZKOPÍROVÁNO', c); document.title = 'Čtečka kódů'; log('příjem: zkopírováno po návratu na kartu', c); } });
+// Zkusí zapsat čekající kód. Volá se při příchodu kódu, při návratu na kartu, při kliknutí a každou vteřinu dokola.
+function flushRecv(first) {
+  if (!recvPending || flushRecv.busy) return;
+  const c = recvPending; flushRecv.busy = true;
+  tryCopy(c).then(r => {
+    flushRecv.busy = false;
+    if (recvPending !== c) return;
+    if (r.ok) { recvPending = null; document.title = 'Čtečka kódů'; recvStatus('ok', '✓ ZKOPÍROVÁNO', c); log('příjem: zkopírováno', c); return; }
+    if (first || !flushRecv.failLogged) log('příjem: kopírování odmítnuto:', r.why);
+    flushRecv.failLogged = true;
+    recvStatus('dup', 'KLIKNI SEM → ZKOPÍRUJ', c + '  (prohlížeč odmítl: ' + r.why + ')');
+  });
 }
+setInterval(() => { if (recvPending && !document.hidden) flushRecv(); }, 1000);
 window.addEventListener('focus', () => { if (mode === 'recv') flushRecv(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && mode === 'recv') flushRecv(); });
 document.addEventListener('pointerdown', () => { if (mode === 'recv') flushRecv(); });
@@ -131,7 +146,7 @@ $('btnNewKey').onclick = () => {
 };
 $('btnClearRecv').onclick = () => { recvHistory = []; store.set('ck.recvHist', recvHistory); renderRecv(); };
 $('btnCopyRecvKey').onclick = () => copyNow(location.origin + location.pathname + '#p=' + link.key).then(ok => toast(ok ? 'Odkaz zkopírován, pošli si ho na telefon' : 'Kopírování se nepovedlo'));
-$('statusRecv').onclick = flushRecv;
+$('statusRecv').onclick = () => flushRecv();
 
 // Příkazy pro okno na počítači, které nastavují schránku samy.
 function scriptFor(os) {
