@@ -174,6 +174,16 @@ function showScript(os) {
   });
 }
 $('btnScriptWin').onclick = () => showScript('win');
+$('btnBat').onclick = () => {
+  if (!link.key) return;
+  const bat = '@echo off\r\nrem Cteka kodu: kody z telefonu se samy kopiruji do schranky. Zavrenim okna se zastavi.\r\n' +
+    'start "Ctecka kodu" /min powershell -NoProfile -ExecutionPolicy Bypass -Command "' + scriptFor('win') + '"\r\n';
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([bat], { type: 'application/octet-stream' }));
+  a.download = 'ctecka-schranka.bat'; document.body.appendChild(a); a.click(); a.remove();
+  $('scriptInfo').textContent = 'Stažený soubor ctecka-schranka.bat dvakrát klikni. Otevře se minimalizované okno (na liště), které zůstane běžet. Když Windows hlásí „nerozpoznaná aplikace“, zvol Další informace → Přesto spustit. Zavřením okna se kopírování zastaví.';
+  log('stažen .bat');
+};
 $('btnScriptMac').onclick = () => showScript('mac');
 
 // Odkaz s klíčem v adrese (#p=klíč) spáruje telefon jedním otevřením.
