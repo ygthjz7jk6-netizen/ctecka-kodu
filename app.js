@@ -83,7 +83,7 @@ $('tabCollect').onclick = () => showMode('collect');
 
 // ---------- kamera ----------
 async function stopCam() {
-  const s = scanner; scanner = null; camMode = null;
+  const s = scanner; scanner = null; camMode = null; pendingCopy = null;
   $('btnCamCheck').textContent = 'Spustit kameru';
   $('btnCamCollect').textContent = 'Spustit kameru';
   if (s) { try { await s.stop(); } catch (e) {} try { s.clear(); } catch (e) {} }
@@ -216,19 +216,35 @@ function renderCollect() {
   });
 }
 
-function handleCollect(code) {
+let pendingCopy = null;
+
+async function handleCollect(code) {
   const el = $('statusCollect');
-  if (collected.includes(code)) {
-    setStatus(el, 'dup', '⚠ UŽ MÁŠ', code); sound('dup'); return;
+  const isNew = !collected.includes(code);
+  if (isNew) { collected.push(code); store.set('ck.collected', collected); renderCollect(); }
+  // Nejdřív zkus zápis do schránky rovnou. iOS ho mimo klepnutí často odmítne.
+  let copied = false;
+  try { await navigator.clipboard.writeText(code); copied = true; } catch (e) {}
+  if (copied) {
+    setStatus(el, 'ok', '✓ ZKOPÍROVÁNO', code + (isNew ? '' : '  (už jsi měl)'));
+    sound('ok');
+    return;
   }
-  collected.push(code);
-  store.set('ck.collected', collected);
-  setStatus(el, 'ok', '✓ PŘIDÁNO', code);
+  // Záloha: kamera se zastaví a jedno klepnutí na zelený panel kód zkopíruje.
+  pendingCopy = code;
+  try { if (scanner) scanner.pause(true); } catch (e) {}
+  setStatus(el, 'ok', 'KLEPNI → ZKOPÍRUJ', code);
   sound('ok');
-  renderCollect();
-  // Bez klepnutí to iOS většinou nepovolí; když to projde, poslední kód je rovnou ve schránce.
-  try { navigator.clipboard.writeText(code); } catch (e) {}
 }
+
+$('statusCollect').onclick = async () => {
+  if (!pendingCopy) return;
+  const code = pendingCopy; pendingCopy = null;
+  await copyText(code, 'Zkopírováno');
+  setStatus($('statusCollect'), 'ok', '✓ ZKOPÍROVÁNO', code);
+  lastCode = code; lastTime = Date.now();
+  try { if (scanner) scanner.resume(); } catch (e) {}
+};
 
 $('btnCopyAll').onclick = () => collected.length ? copyText(collected.join('\n'), 'Zkopírováno ' + collected.length + ' kódů') : toast('Zatím nic není');
 $('btnCopyLast').onclick = () => collected.length ? copyText(collected[collected.length - 1], 'Zkopírován poslední') : toast('Zatím nic není');
