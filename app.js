@@ -28,16 +28,22 @@ let collected = store.get('ck.collected', []);
 let listSet = new Set(list);
 let foundSet = new Set(found);
 let listLens = listLengths(list);
-const settings = Object.assign({ find: 'imei', res: '4k' }, store.get('ck.settings', {}));
+const settings = Object.assign({ find: 'imei1', res: '4k' }, store.get('ck.settings', {}));
+if (settings.find === 'imei') settings.find = 'imei1'; // starší název
 
 let mode = 'collect';
 let cam = null;               // běžící kamera
-let seen = new Map();         // kódy v záběru (klíč = text) {raw,norm,format,poly,ts,imei}
+let seen = new Map();         // kódy v záběru (klíč = text) {raw,norm,format,poly,ts,imei,role}
 let pending = null;           // kód čekající na klepnutí (iOS nepustí kopírování bez klepnutí)
-let lastAuto = null;          // poslední automaticky zkopírovaný kód
 let autoBusy = false;
+let blocked = new Set();      // už zkopírované kódy; znovu se berou, až zmizí ze záběru
+let stage = 1;                // režim „IMEI1 potom SN“: 1 = čekáme IMEI1, 2 = čekáme SN
+let lastImei1 = null;         // poslední zkopírované IMEI1 (podle něj hledáme SN na stejném štítku)
+let photoItems = [];          // kódy z poslední fotky
 let lastCopied = collected.length ? collected[collected.length - 1] : null;
 const announced = new Map();  // kontrola: kdy naposled hlášen který kód
+
+const ROLE_LABEL = { imei1: 'IMEI1', imei2: 'IMEI2', sn: 'SN', other: '' };
 
 // ---------- pomocné ----------
 function toast(msg) {
@@ -133,7 +139,7 @@ function toItem(r, k) {
   const p = r.position, q = pt => ({ x: pt.x / k, y: pt.y / k });
   const raw = String(r.text || '').trim();
   const norm = normCode(raw);
-  return { raw, norm, format: r.format, poly: [q(p.topLeft), q(p.topRight), q(p.bottomRight), q(p.bottomLeft)], imei: isImei(norm), ts: Date.now() };
+  return { raw, norm, format: r.format, poly: [q(p.topLeft), q(p.topRight), q(p.bottomRight), q(p.bottomLeft)], imei: isImei(norm), ts: Date.now(), role: 'other' };
 }
 
 async function decodeImageData(img, k) {
@@ -151,6 +157,38 @@ function grab(source, sw, sh, scale) {
   return grabCx.getImageData(0, 0, w, h);
 }
 
+// ---------- co se má kopírovat ----------
+// Vrátí kód, který je teď na řadě (podle nastavení a kroku), nebo null.
+function chooseTarget(items, cx, cy) {
+  const f = settings.find;
+  if (f === 'all') return null;
+  const imei1s = items.filter(i => i.role === 'imei1' && !blocked.has(i.raw));
+  const sns = items.filter(i => i.role === 'sn' && !blocked.has(i.raw));
+  if (f === 'imei1') return pickNearest(imei1s, cx, cy);
+  if (f === 'sn') return pickNearest(sns, cx, cy);
+  if (stage === 1) return pickNearest(imei1s, cx, cy);
+  const ref = lastImei1 ? polyCenter(lastImei1.poly) : { x: cx, y: cy };
+  return pickNearest(sns, ref.x, ref.y);
+}
+
+function idleStatus() {
+  const f = settings.find;
+  if (f === 'all') return ['Klepni na rámeček kódu', 'Namiř na štítek'];
+  if (f === 'sn') return ['Hledám SN…', 'Namiř na štítek'];
+  if (f === 'both') return stage === 2 ? ['IMEI1 hotovo → teď SN', 'Namiř na SN na štítku'] : ['Hledám IMEI1…', 'Pak SN. Namiř na štítek'];
+  return ['Hledám IMEI1…', 'Namiř na štítek'];
+}
+
+function hasTarget(items) {
+  if (!cam) return items.length > 0;
+  if (cam.mode === 'check') return items.some(i => listSet.has(i.norm));
+  const f = settings.find;
+  if (f === 'imei1') return items.some(i => i.imei);
+  if (f === 'sn') return items.some(isSnLike);
+  if (f === 'both') return items.some(i => i.imei || isSnLike(i));
+  return items.length > 0;
+}
+
 // ---------- záložky a umístění náhledu ----------
 function showMode(m) {
   mode = m;
@@ -164,8 +202,14 @@ $('tabCheck').onclick = () => showMode('check');
 $('tabCollect').onclick = () => showMode('collect');
 
 // ---------- kamera ----------
+function resetCollectState() {
+  pending = null; blocked = new Set(); stage = 1; lastImei1 = null; photoItems = [];
+  updateStageButton();
+}
+
 async function stopCam() {
-  const c = cam; cam = null; pending = null; lastAuto = null;
+  const c = cam; cam = null;
+  pending = null; blocked = new Set();
   seen = new Map();
   $('btnCamCheck').textContent = 'Spustit kameru';
   $('btnCamCollect').textContent = 'Spustit kameru';
@@ -225,11 +269,12 @@ async function startCam(m) {
 
   cam = { mode: m, stream, track, video, token: Symbol('cam'), frames: 0, ms: 0, lastLog: 0 };
   (m === 'check' ? $('btnCamCheck') : $('btnCamCollect')).textContent = 'Zastavit kameru';
-  setStatus(statusEl, 'info', 'Hledám kód…', m === 'check' ? 'Namiř na kód' : 'Namiř na štítek s IMEI');
+  const idle = m === 'check' ? ['Hledám kód…', 'Namiř na kód'] : idleStatus();
+  setStatus(statusEl, 'info', idle[0], idle[1]);
   loop(cam);
 }
 $('btnCamCheck').onclick = () => (cam && cam.mode === 'check' ? stopCam() : startCam('check'));
-$('btnCamCollect').onclick = () => (cam && cam.mode === 'collect' ? stopCam() : startCam('collect'));
+$('btnCamCollect').onclick = () => (cam && cam.mode === 'collect' ? stopCam() : (resetCollectState(), startCam('collect')));
 
 function setupTools(track, caps) {
   const tools = $('camTools'), zoom = $('zoom'), torch = $('btnTorch');
@@ -282,12 +327,6 @@ function mergeItems(a, b) {
   return a.concat(b.filter(i => !have.has(i.raw)));
 }
 
-function hasTarget(items) {
-  if (!cam) return items.length > 0;
-  if (cam.mode === 'check') return items.some(i => listSet.has(i.norm));
-  return settings.find === 'imei' ? items.some(i => i.imei) : items.length > 0;
-}
-
 function onFrame(items, vw, vh, ms, used) {
   const now = Date.now();
   items.forEach(it => {
@@ -295,6 +334,7 @@ function onFrame(items, vw, vh, ms, used) {
     seen.set(it.raw, it);
   });
   seen.forEach((it, k) => { if (now - it.ts > 1000) seen.delete(k); });
+  assignRoles(Array.from(seen.values()));
   if (cam.frames - cam.lastLog >= 20) {
     cam.lastLog = cam.frames;
     log('snímek', vw + '×' + vh, '| čtení', ms, 'ms (' + used + ') | v záběru', seen.size, 'kódů');
@@ -321,7 +361,9 @@ function colorFor(it) {
     if (r.status === 'dup') return '#f5a524';
     return listLens.has(it.norm.length) ? '#e5484d' : '#888';
   }
-  if (it.imei) return '#1db954';
+  if (it.role === 'imei1') return '#1db954';
+  if (it.role === 'imei2') return '#2bb5a8';
+  if (it.role === 'sn') return '#a78bfa';
   return settings.find === 'all' ? '#4c8dff' : '#888';
 }
 function drawOverlay(vw, vh) {
@@ -340,7 +382,8 @@ function drawOverlay(vw, vh) {
     it.poly.forEach((p, i) => { const px = m.ox + p.x * m.s, py = m.oy + p.y * m.s; if (i) x.lineTo(px, py); else x.moveTo(px, py); });
     x.closePath(); x.globalAlpha = 0.18; x.fill(); x.globalAlpha = 1; x.stroke();
     const b = polyBox(it.poly), lx = m.ox + b.x0 * m.s, ly = m.oy + b.y0 * m.s - 3;
-    const label = (it.imei ? 'IMEI ' : '') + it.raw;
+    const rl = cam && cam.mode === 'collect' ? ROLE_LABEL[it.role] : '';
+    const label = (rl ? rl + ' ' : '') + it.raw;
     const tw = x.measureText(label).width;
     x.globalAlpha = 0.85; x.fillStyle = '#000'; x.fillRect(lx, ly - 15, tw + 8, 17);
     x.globalAlpha = 1; x.fillStyle = col; x.fillText(label, lx + 4, ly);
@@ -356,54 +399,73 @@ $('overlay').addEventListener('click', ev => {
   const x = (ev.clientX - r.left - m.ox) / m.s, y = (ev.clientY - r.top - m.oy) / m.s;
   const hit = hitTest(Array.from(seen.values()), x, y, Math.max(20, Math.max(vw, vh) * 0.02));
   if (!hit) { log('klepnutí mimo kód', Math.round(x) + ',' + Math.round(y)); return; }
-  log('klepnutí na kód', hit.raw);
-  copyNow(hit.raw).then(ok => afterCopy(hit.raw, ok));
+  log('klepnutí na kód', hit.raw, hit.role);
+  copyNow(hit.raw).then(ok => afterCopy(hit, ok));
 });
 
-function afterCopy(raw, ok) {
+// Po pokusu o zkopírování: stav, historie, další krok.
+function afterCopy(it, ok) {
   const el = $('statusCollect');
-  if (ok) {
-    pending = null; lastAuto = raw; addHistory(raw);
-    setStatus(el, 'ok', '✓ ZKOPÍROVÁNO', raw); sound('ok'); log('zkopírováno:', raw);
-  } else { setStatus(el, 'no', 'Kopírování se nepovedlo', raw); log('kopírování selhalo:', raw); }
+  if (!ok) { setStatus(el, 'no', 'Kopírování se nepovedlo', it.raw); log('kopírování selhalo:', it.raw); return; }
+  pending = null; blocked.add(it.raw); addHistory(it.raw);
+  let note = '';
+  if (settings.find === 'both') {
+    if (it.role === 'imei1') { stage = 2; lastImei1 = it; note = 'teď SN'; }
+    else if (it.role === 'sn') { stage = 1; lastImei1 = null; note = 'hotovo, další telefon'; }
+    updateStageButton();
+  }
+  const rl = ROLE_LABEL[it.role];
+  setStatus(el, 'ok', '✓ ZKOPÍROVÁNO' + (rl ? ' ' + rl : ''), it.raw + (note ? '  → ' + note : ''));
+  sound('ok'); log('zkopírováno:', it.raw, rl || '');
+  if (!cam) offerNextFromPhoto();
 }
+
+function updateStageButton() {
+  $('btnNextPhone').classList.toggle('hidden', settings.find !== 'both');
+}
+$('btnNextPhone').onclick = () => {
+  stage = 1; lastImei1 = null; blocked = new Set(); pending = null;
+  const idle = idleStatus(); setStatus($('statusCollect'), 'info', idle[0], idle[1]);
+  log('další telefon: krok zpět na IMEI1');
+};
 
 // ---------- Kopírovat kód ----------
 function updateCollect(vw, vh) {
   const el = $('statusCollect');
-  if (lastAuto && !seen.has(lastAuto)) lastAuto = null;
-  if (pending && !seen.has(pending.raw)) { pending = null; setStatus(el, 'info', 'Hledám kód…', 'Namiř na štítek s IMEI'); }
+  blocked.forEach(r => { if (!seen.has(r)) blocked.delete(r); });
+  if (pending && !seen.has(pending.raw)) { pending = null; const s = idleStatus(); setStatus(el, 'info', s[0], s[1]); }
   const items = Array.from(seen.values());
-  if (settings.find !== 'imei') {
-    if (!lastAuto && !pending) setStatus(el, items.length ? 'info' : 'info', items.length ? 'Klepni na rámeček kódu' : 'Hledám kód…', items.length ? items.length + ' kódů v záběru' : 'Namiř na štítek');
+  const idle = () => { if (!pending && !blocked.size) { const s = idleStatus(); setStatus(el, 'info', items.length && settings.find === 'all' ? 'Klepni na rámeček kódu' : s[0], settings.find === 'all' && items.length ? items.length + ' kódů v záběru' : s[1]); } };
+  if (settings.find === 'all') { idle(); return; }
+  const t = chooseTarget(items, vw / 2, vh / 2);
+  if (!t) { idle(); return; }
+  if (autoBusy || pending) return;
+  // Druhý krok (SN) se nikdy nekopíruje sám: v schránce je ještě IMEI1, které musíš nejdřív vložit.
+  if (settings.find === 'both' && stage === 2) {
+    pending = t;
+    setStatus(el, 'ok', '✓ IMEI1 ve schránce', 'Vlož ho a klepni sem → zkopíruje SN ' + t.raw);
+    log('čeká na klepnutí (SN):', t.raw);
     return;
   }
-  const targets = items.filter(i => i.imei);
-  if (!targets.length) {
-    if (!lastAuto && !pending) setStatus(el, 'info', 'Hledám IMEI…', items.length ? 'Vidím ' + items.length + ' kódů, ale žádný není IMEI' : 'Namiř na štítek');
-    return;
-  }
-  const best = pickNearest(targets, vw / 2, vh / 2);
-  if (autoBusy || pending || best.raw === lastAuto) return;
   autoBusy = true;
-  const note = targets.length > 1 ? '  (nejblíž středu · klepni na jiný rámeček)' : '';
-  tryClipboardAuto(best.raw).then(ok => {
+  const imeiCount = items.filter(i => i.role === 'imei1').length;
+  const note = settings.find !== 'sn' && imeiCount > 1 && t.role === 'imei1' ? '  (nejblíž středu · klepni na jiný rámeček)' : '';
+  tryClipboardAuto(t.raw).then(ok => {
     autoBusy = false;
     if (!cam || cam.mode !== 'collect') return;
-    if (ok) {
-      lastAuto = best.raw; addHistory(best.raw);
-      setStatus(el, 'ok', '✓ ZKOPÍROVÁNO IMEI', best.raw + note); sound('ok'); log('automaticky zkopírováno:', best.raw);
-    } else {
-      pending = best;
-      setStatus(el, 'ok', 'KLEPNI ZDE → ZKOPÍRUJ', best.raw + note); sound('ok'); log('čeká na klepnutí:', best.raw);
+    if (ok) { afterCopy(t, true); }
+    else {
+      pending = t;
+      const rl = ROLE_LABEL[t.role];
+      setStatus(el, 'ok', 'KLEPNI ZDE → ZKOPÍRUJ' + (rl ? ' ' + rl : ''), t.raw + note); sound('ok'); log('čeká na klepnutí:', t.raw, rl);
     }
   });
 }
 
 $('statusCollect').addEventListener('click', () => {
   if (!pending) return;
-  const raw = pending.raw;
-  copyNow(raw).then(ok => afterCopy(raw, ok));
+  const it = pending;
+  copyNow(it.raw).then(ok => afterCopy(it, ok));
 });
 
 function renderCollect() {
@@ -433,13 +495,15 @@ $('btnAddCollect').onclick = () => {
 // ---------- Foto z foťáku ----------
 function renderCandidates(items) {
   const box = $('cands'); box.innerHTML = '';
-  items.slice().sort((a, b) => (b.imei ? 1 : 0) - (a.imei ? 1 : 0)).forEach(it => {
+  const order = { imei1: 0, sn: 1, imei2: 2, other: 3 };
+  items.slice().sort((a, b) => order[a.role] - order[b.role]).forEach(it => {
     const b = document.createElement('button');
-    if (it.imei) b.className = 'imei';
+    if (it.role === 'imei1') b.className = 'imei';
     b.textContent = it.raw;
-    const s = document.createElement('small'); s.textContent = (it.imei ? 'IMEI · ' : '') + it.format + ' · klepni pro zkopírování';
+    const s = document.createElement('small');
+    s.textContent = (ROLE_LABEL[it.role] ? ROLE_LABEL[it.role] + ' · ' : '') + it.format + ' · klepni pro zkopírování';
     b.appendChild(s);
-    b.onclick = () => { log('klepnutí na kandidáta', it.raw); copyNow(it.raw).then(ok => afterCopy(it.raw, ok)); };
+    b.onclick = () => { log('klepnutí na kandidáta', it.raw, it.role); copyNow(it.raw).then(ok => afterCopy(it, ok)); };
     box.appendChild(b);
   });
 }
@@ -459,38 +523,58 @@ $('photoIn').addEventListener('change', async ev => {
     const t0 = performance.now();
     const items = await decodeImageData(grab(bmp, bmp.width, bmp.height, k), k);
     log('foto', bmp.width + '×' + bmp.height, '→ nalezeno', items.length, 'kódů za', Math.round(performance.now() - t0), 'ms:', items.map(i => i.format + ':' + i.raw).join(', '));
+    const dims = { w: bmp.width * k, h: bmp.height * k };
     if (bmp.close) bmp.close();
-    onPhotoItems(items);
+    onPhotoItems(assignRoles(items), dims);
   } catch (e) {
     log('CHYBA foto:', e && (e.message || e));
     setStatus(statusEl, 'no', 'Fotku se nepodařilo přečíst', String(e && e.message || e));
   }
 });
 
-function onPhotoItems(items) {
+function onPhotoItems(items, dims) {
   if (mode === 'check') {
     $('cands').innerHTML = '';
     if (!items.length) { setStatus($('status'), 'no', 'Na fotce není žádný kód', 'Zkus blíž nebo ostřeji'); sound('no'); return; }
     const sts = items.map(i => checkScan(i.norm, listSet, foundSet));
     const anyHit = sts.some(r => r.status !== 'no');
     items.forEach((it, i) => {
-      const r = sts[i];
-      if (r.status === 'no' && (anyHit || !listLens.has(it.norm.length))) return;
+      if (sts[i].status === 'no' && (anyHit || !listLens.has(it.norm.length))) return;
       handleCheck(it.norm);
     });
     return;
   }
-  const el = $('statusCollect');
+  resetCollectState();
+  photoItems = items;
+  photoItems.dims = dims;
   renderCandidates(items);
-  if (!items.length) { setStatus(el, 'no', 'Na fotce není žádný kód', 'Zkus blíž, ostřeji nebo s lepším světlem'); sound('no'); return; }
-  const targets = items.filter(i => i.imei);
-  if (settings.find === 'imei' && targets.length === 1) {
-    pending = targets[0];
-    setStatus(el, 'ok', 'KLEPNI ZDE → ZKOPÍRUJ', targets[0].raw); sound('ok');
-  } else if (settings.find === 'imei' && targets.length > 1) {
-    setStatus(el, 'info', 'Našel jsem ' + targets.length + ' IMEI', 'Klepni na to správné níže'); sound('ok');
+  if (!items.length) { setStatus($('statusCollect'), 'no', 'Na fotce není žádný kód', 'Zkus blíž, ostřeji nebo s lepším světlem'); sound('no'); return; }
+  offerNextFromPhoto(true);
+}
+
+// Z fotky nabídne další kód ke zkopírování (jedním klepnutím), nebo ať vybere uživatel.
+function offerNextFromPhoto(first) {
+  const el = $('statusCollect');
+  const items = photoItems;
+  if (!items.length) return;
+  const f = settings.find;
+  const wantRole = f === 'sn' || (f === 'both' && stage === 2) ? 'sn' : 'imei1';
+  if (f === 'all') { setStatus(el, 'info', 'Našel jsem ' + items.length + ' kódů', 'Klepni na ten, který chceš zkopírovat'); if (first) sound('ok'); return; }
+  const cand = items.filter(i => i.role === wantRole && !blocked.has(i.raw));
+  const label = ROLE_LABEL[wantRole];
+  if (cand.length === 1) {
+    pending = cand[0];
+    setStatus(el, 'ok', 'KLEPNI ZDE → ZKOPÍRUJ ' + label, cand[0].raw); if (first) sound('ok');
+  } else if (cand.length > 1) {
+    // víc štítků na fotce: vezmi ten, který je nejblíž středu, ostatní nech ke klepnutí
+    const d = photoItems.dims || { w: 0, h: 0 };
+    const best = (f === 'both' && stage === 2 && lastImei1) ? pickNearest(cand, polyCenter(lastImei1.poly).x, polyCenter(lastImei1.poly).y) : pickNearest(cand, d.w / 2, d.h / 2);
+    pending = best;
+    setStatus(el, 'ok', 'KLEPNI ZDE → ZKOPÍRUJ ' + label, best.raw + '  (nejblíž středu · jiný vyber níže)'); if (first) sound('ok');
+  } else if (first) {
+    setStatus(el, 'info', 'Na fotce nevidím ' + label, 'Vyber níže jiný kód, nebo vyfoť znovu blíž'); sound('no');
   } else {
-    setStatus(el, 'info', 'Našel jsem ' + items.length + ' kódů', 'Klepni na ten, který chceš zkopírovat'); sound('ok');
+    setStatus(el, 'ok', '✓ Hotovo', 'Další telefon: vyfoť znovu');
   }
 }
 
@@ -590,7 +674,12 @@ $('btnResetCheck').onclick = async () => {
 // ---------- nastavení a log ----------
 $('optFind').value = settings.find;
 $('optRes').value = settings.res;
-$('optFind').onchange = () => { settings.find = $('optFind').value; store.set('ck.settings', settings); log('nastavení: hledat =', settings.find); seen = new Map(); pending = null; lastAuto = null; };
+$('optFind').onchange = () => {
+  settings.find = $('optFind').value; store.set('ck.settings', settings);
+  log('nastavení: kopírovat =', settings.find);
+  seen = new Map(); resetCollectState();
+  const idle = idleStatus(); if (!cam) setStatus($('statusCollect'), 'info', 'Připraveno', 'Spusť kameru nebo vyfoť štítek'); else setStatus($('statusCollect'), 'info', idle[0], idle[1]);
+};
 $('optRes').onchange = () => { settings.res = $('optRes').value; store.set('ck.settings', settings); log('nastavení: rozlišení =', settings.res, '(projeví se po novém spuštění kamery)'); };
 $('btnCopyLog').onclick = () => copyNow(LOG.join('\n')).then(ok => toast(ok ? 'Log zkopírován' : 'Kopírování se nepovedlo'));
 $('btnClearLog').onclick = () => { LOG.length = 0; $('logPre').textContent = ''; };
@@ -601,5 +690,6 @@ window.addEventListener('resize', () => { if (cam) { try { drawOverlay(cam.video
 log('stránka načtena | zabezpečený kontext:', window.isSecureContext, '| mediaDevices:', !!navigator.mediaDevices);
 renderCheck();
 renderCollect();
+updateStageButton();
 // dekodér se začne stahovat hned, ať je při prvním spuštění kamery připravený
 initDecoder().catch(() => {});

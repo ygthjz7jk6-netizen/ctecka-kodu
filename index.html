@@ -74,7 +74,7 @@
 
 <!-- Kopírovat kód (bez seznamu) -->
 <section id="viewCollect">
-  <div id="statusCollect" class="status info"><div class="big">Připraveno</div><div class="code">Spusť kameru a namiř na štítek. Zkopíruje se IMEI.</div></div>
+  <div id="statusCollect" class="status info"><div class="big">Připraveno</div><div class="code">Spusť kameru a namiř na štítek. Zkopíruje se IMEI1.</div></div>
   <div class="row">
     <button class="btn primary" id="btnCamCollect">Spustit kameru</button>
     <label class="btn" id="btnPhotoCollect" for="photoIn">Vyfotit foťákem</label>
@@ -83,6 +83,7 @@
   <div class="cands" id="cands"></div>
   <div class="row">
     <button class="btn" id="btnCopyLast">Kopírovat znovu poslední</button>
+    <button class="btn hidden" id="btnNextPhone">Další telefon</button>
   </div>
   <details class="card" style="margin-top:12px">
     <summary id="cntCollect">Historie (0)</summary>
@@ -153,9 +154,11 @@
 <details class="card" style="margin-top:16px" id="settingsCard">
   <summary>Nastavení a log</summary>
   <div class="row">
-    <label class="muted">Hledat:
+    <label class="muted">Kopírovat:
       <select id="optFind">
-        <option value="imei">jen IMEI (15 číslic)</option>
+        <option value="imei1">jen IMEI1</option>
+        <option value="sn">jen SN</option>
+        <option value="both">IMEI1, potom SN (dva kroky)</option>
         <option value="all">jakýkoli kód (klepni na rámeček)</option>
       </select>
     </label>

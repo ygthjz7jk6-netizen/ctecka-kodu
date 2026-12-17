@@ -82,6 +82,42 @@ function listLengths(list) {
   return new Set(list.map(c => c.length));
 }
 
+// Vypadá kód jako sériové číslo? Čárový kód Code128/Code39, 6–24 znaků (písmena, číslice, / . -).
+// EAN, QR, DataMatrix a dlouhé EID (32 číslic) to nejsou. IMEI se řeší zvlášť.
+function isSnLike(it) {
+  if (it.format !== 'Code128' && it.format !== 'Code39') return false;
+  if (it.imei) return false;
+  return /^[A-Za-z0-9\/.\-]{6,24}$/.test(it.raw);
+}
+
+// Role kódů v záběru: 'imei1' | 'imei2' | 'sn' | 'other'.
+// IMEI na jednom štítku (blízko sebe) tvoří skupinu. Nejvýš položený je IMEI1, ostatní IMEI2.
+// Štítky na různých krabicích jsou daleko od sebe, takže každá má svoje IMEI1.
+function assignRoles(items) {
+  const imeis = items.filter(i => i.imei);
+  const info = imeis.map(i => {
+    const b = polyBox(i.poly), c = polyCenter(i.poly);
+    return { it: i, cx: c.x, cy: c.y, w: b.x1 - b.x0, h: Math.max(b.y1 - b.y0, 1) };
+  });
+  const group = info.map((_, i) => i);
+  const find = i => (group[i] === i ? i : (group[i] = find(group[i])));
+  for (let a = 0; a < info.length; a++) {
+    for (let b = a + 1; b < info.length; b++) {
+      const dx = Math.abs(info[a].cx - info[b].cx), dy = Math.abs(info[a].cy - info[b].cy);
+      const w = Math.max(info[a].w, info[b].w), h = Math.max(info[a].h, info[b].h);
+      if (dx < 0.6 * w && dy < 8 * h) group[find(a)] = find(b);
+    }
+  }
+  const top = new Map();
+  info.forEach((o, i) => {
+    const g = find(i);
+    if (!top.has(g) || o.cy < info[top.get(g)].cy) top.set(g, i);
+  });
+  info.forEach((o, i) => { o.it.role = top.get(find(i)) === i ? 'imei1' : 'imei2'; });
+  items.forEach(i => { if (!i.imei) i.role = isSnLike(i) ? 'sn' : 'other'; });
+  return items;
+}
+
 if (typeof module !== 'undefined') {
-  module.exports = { normCode, parseList, checkScan, luhnOk, isImei, polyCenter, polyBox, pickNearest, hitTest, listLengths };
+  module.exports = { normCode, parseList, checkScan, luhnOk, isImei, polyCenter, polyBox, pickNearest, hitTest, listLengths, isSnLike, assignRoles };
 }
