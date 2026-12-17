@@ -10,7 +10,7 @@ const hits = new Map();  // ip -> [časy]
 let seq = 0;
 
 const chan = k => { let c = chans.get(k); if (!c && chans.size < MAX_CHANNELS) { c = { subs: new Set(), msgs: [], last: Date.now() }; chans.set(k, c); } return c; };
-const limited = ip => { const n = Date.now(), a = (hits.get(ip) || []).filter(t => n - t < 60e3); a.push(n); hits.set(ip, a); return a.length > 120; };
+const limited = ip => { const n = Date.now(), a = (hits.get(ip) || []).filter(t => n - t < 60e3); a.push(n); hits.set(ip, a); return a.length > 300; };
 const sse = (res, ev, o) => res.write('event: ' + ev + '\ndata: ' + JSON.stringify(o) + '\n\n');
 
 setInterval(() => {
@@ -43,6 +43,14 @@ http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(m));
     });
     return;
+  }
+  if (req.method === 'GET' && (parts[1] === 'json' || parts[1] === 'text')) {
+    // pro jednoduché skripty na počítači: zprávy od času ?since= (výchozí vše v paměti)
+    const c = chans.get(key), since = +u.searchParams.get('since') || 0;
+    const ms = c ? c.msgs.filter(m => m.time >= since) : [];
+    if (parts[1] === 'json') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify(ms)); }
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+    return res.end(ms.map(m => m.id + '\t' + m.message.replace(/[\t\r\n]/g, ' ')).join('\n') + (ms.length ? '\n' : ''));
   }
   if (req.method === 'GET' && parts[1] === 'sse') {
     const c = chan(key); if (!c) { res.writeHead(503); return res.end('plno'); }

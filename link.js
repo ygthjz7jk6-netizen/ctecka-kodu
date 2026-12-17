@@ -133,6 +133,27 @@ $('btnClearRecv').onclick = () => { recvHistory = []; store.set('ck.recvHist', r
 $('btnCopyRecvKey').onclick = () => copyNow(location.origin + location.pathname + '#p=' + link.key).then(ok => toast(ok ? 'Odkaz zkopírován, pošli si ho na telefon' : 'Kopírování se nepovedlo'));
 $('statusRecv').onclick = flushRecv;
 
+// Příkazy pro okno na počítači, které nastavují schránku samy.
+function scriptFor(os) {
+  const u = LINK_HOST + topic() + '/';
+  // Při startu se staré kódy jen označí jako vyřízené (bez porovnávání hodin počítače a serveru).
+  if (os === 'win')
+    return "$u='" + u + "json'; $seen=@{}; try{ foreach($m in @(Invoke-RestMethod $u)){ $seen[$m.id]=1 } }catch{}; Write-Host 'Cekam na kody z telefonu (zavrenim okna zastavis)'; " +
+      "while($true){ try{ foreach($m in @(Invoke-RestMethod $u)){ if(-not $seen[$m.id]){ $seen[$m.id]=1; Set-Clipboard -Value $m.message; Write-Host (Get-Date -f HH:mm:ss) $m.message } } }catch{}; Start-Sleep -Milliseconds 800 }";
+  return "u='" + u + "text'; f=/tmp/.ck_$$; curl -s \"$u\" | cut -f1 > $f; echo 'Cekam na kody z telefonu (Ctrl+C zastavi)'; " +
+    "while true; do curl -s \"$u\" | while IFS=$'\\t' read -r id msg; do [ -z \"$id\" ] && continue; grep -qx \"$id\" $f || { echo \"$id\" >> $f; printf %s \"$msg\" | pbcopy; echo \"$(date +%T) $msg\"; }; done; sleep 1; done";
+}
+function showScript(os) {
+  if (!link.key) return;
+  copyNow(scriptFor(os)).then(ok => {
+    $('scriptInfo').textContent = ok
+      ? (os === 'win' ? 'Příkaz je ve schránce. Otevři PowerShell (Start → napiš „powershell“), vlož ho (Ctrl+V) a stiskni Enter. Okno nech otevřené.' : 'Příkaz je ve schránce. Otevři Terminál, vlož ho (Cmd+V) a stiskni Enter. Okno nech otevřené.')
+      : 'Nepodařilo se zkopírovat. Klepni znovu.';
+  });
+}
+$('btnScriptWin').onclick = () => showScript('win');
+$('btnScriptMac').onclick = () => showScript('mac');
+
 // Odkaz s klíčem v adrese (#p=klíč) spáruje telefon jedním otevřením.
 (function applyHash() {
   const m = /[#&]p=([a-z0-9-]+)/i.exec(location.hash);
