@@ -2,7 +2,7 @@
 
 // Zjednodušení kódu pro porovnání: velká písmena, bez mezer a pomlček.
 function normCode(s) {
-  return String(s == null ? '' : s).toUpperCase().replace(/[\s\-_]/g, '');
+  return String(s == null ? '' : s).toUpperCase().replace(/[\s\-_\/.]/g, '');
 }
 
 // Klíč pro porovnání se seznamem: čistě číselné kódy (IMEI) bez nul na začátku,
@@ -13,16 +13,19 @@ function matchKey(s) {
 }
 
 // Z vloženého textu vytáhne kódy (IMEI / SN). Bere tokeny oddělené mezerou, tabulátorem,
-// čárkou, středníkem nebo novým řádkem. Kód = jen písmena a číslice, aspoň 6 znaků,
-// aspoň jedna číslice (vyřadí slova, data jako 12.3.2026 a krátká čísla).
+// čárkou, středníkem nebo novým řádkem. Kód = písmena a číslice (u SN smí být uvnitř / . -),
+// aspoň 6 znaků, aspoň jedna číslice (vyřadí slova, data jako 12.3.2026 a krátká čísla).
 function parseList(text) {
   const out = [];
   const seen = new Set();
   String(text || '').split(/[\s,;|]+/).forEach(tok => {
-    const t = normCode(tok.replace(/^["'(\[]+|["')\]]+$/g, ''));
-    if (t.length >= 6 && /^[A-Z0-9]+$/.test(t) && /[0-9]/.test(t) && !seen.has(matchKey(t))) {
+    const raw = tok.replace(/^["'(\[]+|["')\]]+$/g, '');
+    const t = normCode(raw);
+    // oddělovače / a . jen u kódů s písmenem (SN jako 71170/V6ST00084), ne u dat a cen
+    const sepOk = !/[\/.]/.test(raw) || /[A-Za-z]/.test(raw);
+    if (t.length >= 6 && /^[A-Z0-9]+$/.test(t) && /[0-9]/.test(t) && sepOk && !seen.has(matchKey(t))) {
       seen.add(matchKey(t));
-      out.push(t); // původní tvar (i s nulami) se hodí při kopírování chybějících
+      out.push(raw.toUpperCase()); // původní tvar (i s nulami a lomítky) se hodí při kopírování chybějících
     }
   });
   return out;

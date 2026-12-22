@@ -28,8 +28,11 @@ let collected = store.get('ck.collected', []);
 let listSet = new Set(list.map(matchKey));
 let foundSet = new Set(found);
 let listLens = listLengths(list);
-const settings = Object.assign({ find: 'imei1', res: '4k' }, store.get('ck.settings', {}));
+const settings = Object.assign({ find: 'imei1sn', res: '4k' }, store.get('ck.settings', {}));
 if (settings.find === 'imei') settings.find = 'imei1'; // starší název
+if (settings.find === 'imei1' && !store.get('ck.mig2', false)) { settings.find = 'imei1sn'; store.set('ck.settings', settings); } // nově: když není IMEI, vezme SN
+store.set('ck.mig2', true);
+let snSince = 0;              // od kdy je v záběru SN bez IMEI (režim „IMEI1, jinak SN“)
 
 let mode = 'collect';
 let cam = null;               // běžící kamera
@@ -166,6 +169,14 @@ function chooseTarget(items, cx, cy) {
   const sns = items.filter(i => i.role === 'sn' && !blocked.has(i.raw));
   if (f === 'imei1') return pickNearest(imei1s, cx, cy);
   if (f === 'sn') return pickNearest(sns, cx, cy);
+  if (f === 'imei1sn') {
+    // IMEI má vždy přednost; SN se vezme, až když je SN v záběru 2 s a žádný IMEI se nenašel
+    if (items.some(i => i.imei)) { snSince = 0; return pickNearest(imei1s, cx, cy); }
+    const s = pickNearest(sns, cx, cy);
+    if (!s) { snSince = 0; return null; }
+    if (!snSince) snSince = Date.now();
+    return Date.now() - snSince >= 2000 ? s : null;
+  }
   if (stage === 1) return pickNearest(imei1s, cx, cy);
   const ref = lastImei1 ? polyCenter(lastImei1.poly) : { x: cx, y: cy };
   return pickNearest(sns, ref.x, ref.y);
@@ -175,6 +186,7 @@ function idleStatus() {
   const f = settings.find;
   if (f === 'all') return ['Klepni na rámeček kódu', 'Namiř na štítek'];
   if (f === 'sn') return ['Hledám SN…', 'Namiř na štítek'];
+  if (f === 'imei1sn') return ['Hledám IMEI1…', 'Když IMEI není, vezmu SN. Namiř na štítek'];
   if (f === 'both') return stage === 2 ? ['IMEI1 hotovo → teď SN', 'Namiř na SN na štítku'] : ['Hledám IMEI1…', 'Pak SN. Namiř na štítek'];
   return ['Hledám IMEI1…', 'Namiř na štítek'];
 }
@@ -183,7 +195,7 @@ function hasTarget(items) {
   if (!cam) return items.length > 0;
   if (cam.mode === 'check') return items.some(i => listSet.has(matchKey(i.norm)));
   const f = settings.find;
-  if (f === 'imei1') return items.some(i => i.imei);
+  if (f === 'imei1' || f === 'imei1sn') return items.some(i => i.imei);
   if (f === 'sn') return items.some(isSnLike);
   if (f === 'both') return items.some(i => i.imei || isSnLike(i));
   return items.length > 0;
@@ -207,7 +219,7 @@ $('tabRecv').onclick = () => showMode('recv');
 
 // ---------- kamera ----------
 function resetCollectState() {
-  pending = null; blocked = new Set(); stage = 1; lastImei1 = null; photoItems = [];
+  pending = null; blocked = new Set(); stage = 1; lastImei1 = null; photoItems = []; snSince = 0;
   updateStageButton();
 }
 
@@ -570,7 +582,7 @@ function offerNextFromPhoto(first) {
   const items = photoItems;
   if (!items.length) return;
   const f = settings.find;
-  const wantRole = f === 'sn' || (f === 'both' && stage === 2) ? 'sn' : 'imei1';
+  const wantRole = f === 'sn' || (f === 'both' && stage === 2) || (f === 'imei1sn' && !items.some(i => i.role === 'imei1')) ? 'sn' : 'imei1';
   if (f === 'all') { setStatus(el, 'info', 'Našel jsem ' + items.length + ' kódů', 'Klepni na ten, který chceš zkopírovat'); if (first) sound('ok'); return; }
   const cand = items.filter(i => i.role === wantRole && !blocked.has(i.raw));
   const label = ROLE_LABEL[wantRole];
