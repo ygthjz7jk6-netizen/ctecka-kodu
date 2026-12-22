@@ -22,10 +22,10 @@ window.addEventListener('unhandledrejection', e => log('CHYBA (promise)', e.reas
 
 // ---------- stav ----------
 let list = store.get('ck.list', []);
-let found = store.get('ck.found', []);
-let unknown = store.get('ck.unknown', []);
+let found = store.get('ck.found', []).map(matchKey);
+let unknown = store.get('ck.unknown', []).map(matchKey);
 let collected = store.get('ck.collected', []);
-let listSet = new Set(list);
+let listSet = new Set(list.map(matchKey));
 let foundSet = new Set(found);
 let listLens = listLengths(list);
 const settings = Object.assign({ find: 'imei1', res: '4k' }, store.get('ck.settings', {}));
@@ -181,7 +181,7 @@ function idleStatus() {
 
 function hasTarget(items) {
   if (!cam) return items.length > 0;
-  if (cam.mode === 'check') return items.some(i => listSet.has(i.norm));
+  if (cam.mode === 'check') return items.some(i => listSet.has(matchKey(i.norm)));
   const f = settings.find;
   if (f === 'imei1') return items.some(i => i.imei);
   if (f === 'sn') return items.some(isSnLike);
@@ -363,7 +363,7 @@ function colorFor(it) {
     const r = checkScan(it.norm, listSet, foundSet);
     if (r.status === 'ok') return '#1db954';
     if (r.status === 'dup') return '#f5a524';
-    return listLens.has(it.norm.length) ? '#e5484d' : '#888';
+    return listLens.has(matchKey(it.norm).length) ? '#e5484d' : '#888';
   }
   if (it.role === 'imei1') return '#1db954';
   if (it.role === 'imei2') return '#2bb5a8';
@@ -551,7 +551,7 @@ function onPhotoItems(items, dims) {
     const sts = items.map(i => checkScan(i.norm, listSet, foundSet));
     const anyHit = sts.some(r => r.status !== 'no');
     items.forEach((it, i) => {
-      if (sts[i].status === 'no' && (anyHit || !listLens.has(it.norm.length))) return;
+      if (sts[i].status === 'no' && (anyHit || !listLens.has(matchKey(it.norm).length))) return;
       handleCheck(it.norm);
     });
     return;
@@ -606,8 +606,8 @@ function renderCheck() {
 
 function handleCheck(code) {
   const r = checkScan(code, listSet, foundSet);
-  if (r.status === 'ok') { found.push(r.code); foundSet.add(r.code); }
-  if (r.status === 'no' && !unknown.includes(r.code)) unknown.push(r.code);
+  if (r.status === 'ok') { found.push(r.key); foundSet.add(r.key); }
+  if (r.status === 'no' && !unknown.includes(r.key)) unknown.push(r.key);
   saveCheck();
   const el = $('status');
   if (r.status === 'ok') setStatus(el, 'ok', '✓ V SEZNAMU', r.code);
@@ -625,7 +625,7 @@ function updateCheck() {
   const sts = items.map(it => checkScan(it.norm, listSet, foundSet).status);
   const anyHit = sts.some(s => s !== 'no');
   items.forEach((it, i) => {
-    if (sts[i] === 'no' && (anyHit || !listLens.has(it.norm.length))) return; // jiný druh kódu nebo „soused“ nalezeného kódu
+    if (sts[i] === 'no' && (anyHit || !listLens.has(matchKey(it.norm).length))) return; // jiný druh kódu nebo „soused“ nalezeného kódu
     const last = announced.get(it.norm) || 0;
     announced.set(it.norm, now);
     if (now - last > 2500) handleCheck(it.norm);
@@ -633,7 +633,7 @@ function updateCheck() {
 }
 
 function renderMissing() {
-  const missing = list.filter(c => !foundSet.has(c));
+  const missing = list.filter(c => !foundSet.has(matchKey(c)));
   $('missingTitle').textContent = missing.length ? ('Chybí ' + missing.length + ' z ' + list.length) : 'Všechno nalezeno ✓';
   const ul = $('missingList'); ul.innerHTML = '';
   missing.forEach(c => { const li = document.createElement('li'); li.textContent = c; ul.appendChild(li); });
@@ -651,7 +651,7 @@ $('btnLoad').onclick = () => {
     $('listInfo').textContent = 'Nenašel jsem žádné kódy (hledám 6+ znaků, písmena a čísla, aspoň jedna číslice).';
     return;
   }
-  list = parsed; listSet = new Set(list); listLens = listLengths(list); found = []; foundSet = new Set(); unknown = []; announced.clear();
+  list = parsed; listSet = new Set(list.map(matchKey)); listLens = listLengths(list); found = []; foundSet = new Set(); unknown = []; announced.clear();
   saveCheck();
   $('listInfo').textContent = '';
   setStatus($('status'), 'info', 'Připraveno', 'Načteno ' + list.length + ' kódů. Spusť kameru.');
@@ -664,7 +664,7 @@ $('btnMissing').onclick = () => {
   c.classList.toggle('hidden');
   if (!c.classList.contains('hidden')) renderMissing();
 };
-$('btnCopyMissing').onclick = () => copyNow(list.filter(c => !foundSet.has(c)).join('\n')).then(ok => toast(ok ? 'Chybějící zkopírovány' : 'Kopírování se nepovedlo'));
+$('btnCopyMissing').onclick = () => copyNow(list.filter(c => !foundSet.has(matchKey(c))).join('\n')).then(ok => toast(ok ? 'Chybějící zkopírovány' : 'Kopírování se nepovedlo'));
 
 $('btnManualToggle').onclick = () => $('manualCard').classList.toggle('hidden');
 $('btnManualGo').onclick = () => {

@@ -5,6 +5,13 @@ function normCode(s) {
   return String(s == null ? '' : s).toUpperCase().replace(/[\s\-_]/g, '');
 }
 
+// Klíč pro porovnání se seznamem: čistě číselné kódy (IMEI) bez nul na začátku,
+// takže „0123…“ a „123…“ jsou tentýž kód (Excel nuly na začátku často ořízne).
+function matchKey(s) {
+  const n = normCode(s);
+  return /^\d+$/.test(n) ? (n.replace(/^0+/, '') || '0') : n;
+}
+
 // Z vloženého textu vytáhne kódy (IMEI / SN). Bere tokeny oddělené mezerou, tabulátorem,
 // čárkou, středníkem nebo novým řádkem. Kód = jen písmena a číslice, aspoň 6 znaků,
 // aspoň jedna číslice (vyřadí slova, data jako 12.3.2026 a krátká čísla).
@@ -13,20 +20,20 @@ function parseList(text) {
   const seen = new Set();
   String(text || '').split(/[\s,;|]+/).forEach(tok => {
     const t = normCode(tok.replace(/^["'(\[]+|["')\]]+$/g, ''));
-    if (t.length >= 6 && /^[A-Z0-9]+$/.test(t) && /[0-9]/.test(t) && !seen.has(t)) {
-      seen.add(t);
-      out.push(t);
+    if (t.length >= 6 && /^[A-Z0-9]+$/.test(t) && /[0-9]/.test(t) && !seen.has(matchKey(t))) {
+      seen.add(matchKey(t));
+      out.push(t); // původní tvar (i s nulami) se hodí při kopírování chybějících
     }
   });
   return out;
 }
 
-// Výsledek skenu proti seznamu: 'ok' | 'dup' | 'no'
+// Výsledek skenu proti seznamu: 'ok' | 'dup' | 'no'. Množiny obsahují klíče (matchKey), code je tvar k zobrazení.
 function checkScan(code, listSet, foundSet) {
-  const c = normCode(code);
-  if (!listSet.has(c)) return { status: 'no', code: c };
-  if (foundSet.has(c)) return { status: 'dup', code: c };
-  return { status: 'ok', code: c };
+  const c = normCode(code), k = matchKey(code);
+  if (!listSet.has(k)) return { status: 'no', code: c, key: k };
+  if (foundSet.has(k)) return { status: 'dup', code: c, key: k };
+  return { status: 'ok', code: c, key: k };
 }
 
 // Luhnův součet (IMEI ho vždy splňuje).
@@ -79,7 +86,7 @@ function hitTest(items, x, y, pad) {
 
 // Délky kódů v seznamu – kódy jiné délky (EAN, SN…) se při kontrole neřeší jako „není v seznamu“.
 function listLengths(list) {
-  return new Set(list.map(c => c.length));
+  return new Set(list.map(c => matchKey(c).length));
 }
 
 // Vypadá kód jako sériové číslo? Čárový kód Code128/Code39, 6–24 znaků (písmena, číslice, / . -).
@@ -119,5 +126,5 @@ function assignRoles(items) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { normCode, parseList, checkScan, luhnOk, isImei, polyCenter, polyBox, pickNearest, hitTest, listLengths, isSnLike, assignRoles };
+  module.exports = { normCode, matchKey, parseList, checkScan, luhnOk, isImei, polyCenter, polyBox, pickNearest, hitTest, listLengths, isSnLike, assignRoles };
 }
